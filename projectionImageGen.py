@@ -98,6 +98,7 @@ class PixelConfig:
 	gaussian_size_type: str
 	intensity_noise: float = 0.0
 	intensity_noise_seed: int = 0
+	sampling: str = "random"
 
 
 @dataclass(frozen=True)
@@ -577,9 +578,13 @@ def load_config(config_path: Path) -> RayGeneratorConfig:
 		intensity_noise = float(_get_first(pixel_raw, ("intensity_noise", "pixel_intensity_noise")) or 0.0)
 		if not 0.0 <= intensity_noise < 0.5:
 			raise ValueError("pixels.intensity_noise must be in [0, 0.5) (relative rms of the static per-pixel factor)")
+		sampling = _parse_mode(_get_first(pixel_raw, ("sampling",)) or "random", "pixels.sampling", allowed={"random", "regular"})
+		rays_per_pixel = _parse_positive_int(_get_first(pixel_raw, ("rays_per_pixel", "rpp")), "pixels.rays_per_pixel")
+		if sampling == "regular" and math.isqrt(rays_per_pixel) ** 2 != rays_per_pixel:
+			raise ValueError("pixels.sampling = \"regular\" needs a square number of rays_per_pixel (4, 9, 16, ...)")
 
 		pixel = PixelConfig(
-			rays_per_pixel=_parse_positive_int(_get_first(pixel_raw, ("rays_per_pixel", "rpp")), "pixels.rays_per_pixel"),
+			rays_per_pixel=rays_per_pixel,
 			pitch=pitch,
 			size=size,
 			projector_shift_max_pixels=projector_shift_max_pixels,
@@ -590,6 +595,7 @@ def load_config(config_path: Path) -> RayGeneratorConfig:
 			gaussian_size_type=gaussian_size_type,
 			intensity_noise=intensity_noise,
 			intensity_noise_seed=int(_get_first(pixel_raw, ("intensity_noise_seed",)) or 0),
+			sampling=sampling,
 		)
 
 	cfg = RayGeneratorConfig(
@@ -1242,9 +1248,15 @@ def _generate_pixelated_rays(
 	sigma_v = _gaussian_sigma(px.size[1], px.gaussian_size_type)
 
 	cursor = 0
+	side = math.isqrt(rays_per_pixel)
+	cell = (np.arange(side) + 0.5) / side - 0.5
 	for center_u, center_v, i_active in active_pixels:
-		local_u = rng.uniform(-px.size[0] / 2.0, px.size[0] / 2.0, rays_per_pixel)
-		local_v = rng.uniform(-px.size[1] / 2.0, px.size[1] / 2.0, rays_per_pixel)
+		if px.sampling == "regular":
+			# The same grid in every pixel, so that equal pixels give equal light.
+			local_u, local_v = np.tile(cell, side) * px.size[0], np.repeat(cell, side) * px.size[1]
+		else:
+			local_u = rng.uniform(-px.size[0] / 2.0, px.size[0] / 2.0, rays_per_pixel)
+			local_v = rng.uniform(-px.size[1] / 2.0, px.size[1] / 2.0, rays_per_pixel)
 		sample_u = center_u + local_u
 		sample_v = center_v + local_v
 

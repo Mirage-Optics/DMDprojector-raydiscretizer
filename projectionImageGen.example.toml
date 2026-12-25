@@ -95,6 +95,9 @@ gaussian_size_type = "1/e2_diameter"
 intensity_noise = 0.0
 intensity_noise_seed = 0
 
+# Places of the rays in a pixel: "random" (default), or "regular" = a square grid, the same in every pixel (rays_per_pixel = 4, 9, 16, ...)
+sampling = "random"
+
 [output]
 output_folder = "./output"
 output_filename = "projection_rays.ry"
